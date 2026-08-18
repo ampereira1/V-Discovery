@@ -1,0 +1,189 @@
+*** Begin Patch
+*** Update File: connectors/standvirtual/urls.py
+@@
+-        params.pop("search[filter_enum_make]", None)
+-        params.pop("search[filter_enum_model]", None)
++        params.pop("search[filter_enum_make]", None)
++        params.pop("search[filter_enum_model]", None)
++
++        # If we can resolve a specific model slug for the site, include it
++        # as an explicit query parameter as some site endpoints rely on it.
++        if filters.model:
++            model_slug = self._model_slug(filters.brand, filters.model)
++            if model_slug:
++                params["search[filter_enum_model]"] = model_slug
+*** End Patch
+
+*** Begin Patch
+*** Update File: connectors/standvirtual/parsers/search_parser.py
+@@
+             # Try simple language variants (class <-> classe)
+             alt = wanted.replace("class", "classe")
+             alt = alt.replace("classeclasse", "classe")
+ 
+             alt2 = wanted.replace("classe", "class")
+ 
+-            if alt not in title and alt not in model and alt2 not in title and alt2 not in model:
+-                    return False
++            if alt not in title and alt not in model and alt2 not in title and alt2 not in model:
++                    # Try known model aliases from the URL builder (e.g. ML <-> Class M)
++                    try:
++                        from connectors.standvirtual.urls import StandvirtualUrlBuilder
++
++                        builder = StandvirtualUrlBuilder()
++
++                        desired_slug = builder._model_slug(
++                            filters.brand, filters.model
++                        )
++
++                        aliases = [
++                            k[1]
++                            for k, v in StandvirtualUrlBuilder.MODEL_SLUGS.items()
++                            if v == desired_slug
++                        ]
++
++                        matched = False
++
++                        for a in aliases:
++                            a_norm = _norm(a)
++                            if a_norm in title or a_norm in model:
++                                matched = True
++                                break
++
++                        if not matched:
++                            return False
++
++                    except Exception:
++                        return False
+*** End Patch
+
+*** Begin Patch
+*** Update File: connectors/standvirtual/filter_mapper.py
+@@
+-    def to_query(
+-        self,
+-        filters: VehicleFilters,
+-    ) -> dict[str, str]:
+-
+-        params: dict[str, str] = {}
+-
+-        #
+-        # Preço
+-        #
+-
+-        if filters.min_price is not None:
+-            params["search[filter_float_price:from]"] = str(
+-                int(filters.min_price)
+-            )
+-
+-        if filters.max_price is not None:
+-            params["search[filter_float_price:to]"] = str(
+-                int(filters.max_price)
+-            )
+-
+-        #
+-        # Ano
+-        #
+-
+-        if filters.min_year is not None:
+-            params["search[filter_float_year:from]"] = str(
+-                filters.min_year
+-            )
+-
+-        if filters.max_year is not None:
+-            params["search[filter_float_year:to]"] = str(
+-                filters.max_year
+-            )
+-
+-        #
+-        # Quilómetros
+-        #
+-
+-        if filters.min_mileage is not None:
+-            params["search[filter_float_mileage:from]"] = str(
+-                filters.min_mileage
+-            )
+-
+-        if filters.max_mileage is not None:
+-            params["search[filter_float_mileage:to]"] = str(
+-                filters.max_mileage
+-            )
+-
+-        #
+-        # Marca
+-        #
+-
+-        if filters.brand:
+-            params["search[filter_enum_make]"] = filters.brand
+-
+-        #
+-        # Modelo
+-        #
+-
+-        if filters.model:
+-            params["search[filter_enum_model]"] = filters.model
+-
+-        #
+-        # Combustível
+-        #
+-
+-        if filters.fuel:
+-            params["search[filter_enum_fuel_type]"] = filters.fuel
+-
+-        #
+-        # Caixa
+-        #
+-
+-        if filters.gearbox:
+-            params["search[filter_enum_gearbox]"] = filters.gearbox
+-
+-        return params
++    # Duplicate to_query removed — the above implementation (with MODEL_CODES
++    # and engine-code mapping) is preserved.
+*** End Patch
+
+*** Begin Patch
+*** Update File: ai/interpreter.py
+@@
+         return SearchIntent(
+@@
+             filters=filters,
+ 
+         )
++
++    def parse(self, text: str) -> SearchIntent:
++        """Convenience helper used in tests: accept a raw string and
++        interpret it into a SearchIntent by building a SearchRequest.
++        """
++        request = SearchRequest(query=text)
++        return self.interpret(request)
+*** End Patch
+
+*** Begin Patch
+*** Update File: connectors/dummy.py
+@@
+         return SearchResult(
+@@
+         )
++
++    def search(
++        self,
++        plan: DiscoveryPlan,
++    ) -> SearchResult:
++        """Compatibility wrapper so DummyConnector implements BaseConnector.search.
++
++        Keeps the existing `execute` implementation intact and simply delegates
++        to it.
++        """
++        return self.execute(plan)
+*** End Patch
+
+*** Begin Patch
+*** Update File: core/registry.py
+@@
+         ]
++
++    def names(self) -> list[str]:
++        """Return the registered connector names (used in tests)."""
++        return [c.info.name for c in self._connectors]
+*** End Patch
